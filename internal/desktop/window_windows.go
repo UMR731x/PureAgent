@@ -28,9 +28,6 @@ func Run(ctx context.Context, options Options) error {
 	if err != nil {
 		return err
 	}
-	quitting := false
-	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { quitting = true })
-	mygo.App.OnQuitCanceled(func() { quitting = false })
 	failures := make(chan error, 1)
 	fail := func(err error) {
 		select {
@@ -52,12 +49,6 @@ func Run(ctx context.Context, options Options) error {
 				fail(err)
 				return
 			}
-			window.OnClose(func(event *mygo.CloseEvent) {
-				if !quitting {
-					event.PreventDefault()
-					window.Hide()
-				}
-			})
 			stopTray, err = startTray(options, func() { go showWorkspace(window) }, mygo.App.Quit)
 			if err != nil {
 				fail(err)
