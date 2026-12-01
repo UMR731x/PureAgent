@@ -1,5 +1,6 @@
 import { $, assetURL, escapeHTML as esc, fileSize, toast } from './api.js';
 import { icon } from './icons.js';
+import { drawEditRegions } from './markup.js';
 
 export async function copyImage(sessionID, asset) {
   if (!navigator.clipboard?.write || !window.ClipboardItem) {
@@ -26,8 +27,12 @@ export function createViewer(callbacks) {
   let session;
   let asset;
   let selectionMode = 'bbox';
+  let selections = [];
   let selection;
   let pointerStart;
+  let previousMarkup;
+  let firstNumber = 1;
+  let saving = false;
 
   function metadata(output) {
     const panel = $('image-metadata');
@@ -48,10 +53,12 @@ export function createViewer(callbacks) {
   }
 
   function resetSelection() {
+    selections = [];
     selection = null;
     pointerStart = null;
-    $('selection-overlay').replaceChildren();
-    $('insert-selection').disabled = true;
+    previousMarkup = null;
+    firstNumber = 1;
+    drawSelection();
   }
 
   function open(currentSession, selectedAsset, localEdit = false) {
@@ -76,11 +83,20 @@ export function createViewer(callbacks) {
   function close() { $('image-dialog').close(); }
 
   function startSelection() {
+    if (!$('selection-toolbar').hidden) return;
     const notice = callbacks.selectionNotice(asset);
     if (notice) { toast(notice, true); return; }
     $('selection-toolbar').hidden = false;
     $('image-surface').classList.add('selecting');
     resetSelection();
+    const markup = callbacks.getMarkup(asset);
+    if (markup) {
+      firstNumber = markup.count + 1;
+      previousMarkup = new Image();
+      previousMarkup.onload = drawSelection;
+      previousMarkup.src = markup.url;
+    }
+    drawSelection();
   }
 
   function coordinates(event) {
@@ -92,22 +108,26 @@ export function createViewer(callbacks) {
   }
 
   function drawSelection() {
-    const overlay = $('selection-overlay');
-    overlay.replaceChildren();
-    if (!selection) return;
-    const marker = document.createElement('div');
-    marker.className = selection.mode === 'point' ? 'selection-point' : 'selection-box';
-    marker.style.left = `${selection.x1 / 10}%`;
-    marker.style.top = `${selection.y1 / 10}%`;
-    if (selection.mode === 'bbox') {
-      marker.style.width = `${(selection.x2 - selection.x1) / 10}%`;
-      marker.style.height = `${(selection.y2 - selection.y1) / 10}%`;
+    const canvas = $('selection-overlay');
+    const image = $('viewer-image');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext('2d');
+    if (previousMarkup?.complete && previousMarkup.naturalWidth) context.drawImage(previousMarkup, 0, 0);
+    if (canvas.width && canvas.height) {
+      drawEditRegions(context, canvas.width, canvas.height, selection ? [...selections, selection] : selections, firstNumber);
     }
-    overlay.append(marker);
+    $('insert-selection').disabled = saving || !!pointerStart || !selections.length;
+    $('undo-selection').disabled = saving || !selections.length;
+    $('select-box').disabled = saving;
+    $('select-point').disabled = saving;
+    $('selection-hint').textContent = selections.length
+      ? `新选 ${selections.length} 处 · 可继续框选或点选`
+      : '可连续框选多个区域，也可切换点选';
   }
 
   $('image-surface').addEventListener('pointerdown', event => {
-    if ($('selection-toolbar').hidden) return;
+    if ($('selection-toolbar').hidden || saving) return;
     event.preventDefault();
     $('image-surface').setPointerCapture(event.pointerId);
     pointerStart = coordinates(event);
@@ -129,7 +149,14 @@ export function createViewer(callbacks) {
     if (!pointerStart) return;
     pointerStart = null;
     $('image-surface').releasePointerCapture(event.pointerId);
-    $('insert-selection').disabled = selection.mode === 'bbox' && (selection.x1 === selection.x2 || selection.y1 === selection.y2);
+    if (selection.mode === 'point' || (selection.x1 !== selection.x2 && selection.y1 !== selection.y2)) selections.push(selection);
+    selection = null;
+    drawSelection();
+  });
+  $('image-surface').addEventListener('pointercancel', () => {
+    pointerStart = null;
+    selection = null;
+    drawSelection();
   });
 
   for (const [id, mode] of [['select-box', 'bbox'], ['select-point', 'point']]) {
@@ -137,20 +164,18 @@ export function createViewer(callbacks) {
       selectionMode = mode;
       $('select-box').classList.toggle('active', mode === 'bbox');
       $('select-point').classList.toggle('active', mode === 'point');
-      $('selection-hint').textContent = mode === 'bbox' ? '在图片上拖动选择编辑区域' : '点击想修改的对象';
-      resetSelection();
+      drawSelection();
     };
   }
 
+  $('undo-selection').onclick = () => { selections.pop(); drawSelection(); };
   $('insert-selection').onclick = async () => {
-    const token = selection.mode === 'point'
-      ? `<point>${selection.x1} ${selection.y1}</point>`
-      : `<bbox>${selection.x1} ${selection.y1} ${selection.x2} ${selection.y2}</bbox>`;
-    $('insert-selection').disabled = true;
+    saving = true;
+    drawSelection();
     try {
-      if (await callbacks.onSelection(asset, token, selection)) close();
+      if (await callbacks.onSelection(asset, selections)) close();
     } catch (error) { toast(error.message, true); }
-    finally { $('insert-selection').disabled = false; }
+    finally { saving = false; drawSelection(); }
   };
   $('viewer-close').onclick = close;
   $('viewer-edit').onclick = () => { if (callbacks.onEdit(asset)) close(); };
@@ -158,6 +183,7 @@ export function createViewer(callbacks) {
   $('viewer-layers').onclick = () => { callbacks.onLayers(asset); close(); };
   $('viewer-zoom').onclick = () => $('viewer-stage').classList.toggle('original');
   $('viewer-copy').onclick = () => copyImage(session.id, asset).catch(error => toast(error.message, true));
+  $('viewer-image').addEventListener('load', drawSelection);
   $('image-dialog').addEventListener('click', event => { if (event.target === $('image-dialog')) close(); });
   $('viewer-image').addEventListener('error', () => {
     $('viewer-dimensions').textContent = '浏览器无法预览此格式，可以下载原图或直接用作参考图。';

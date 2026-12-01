@@ -42,7 +42,7 @@ func testOpenAIImages(t *testing.T, references int) {
 		if fields["model"] != "gpt-image-2.6-flare" || fields["prompt"] != prompt || fields["size"] != "auto" || fields["quality"] != "xhigh" || fields["complexity"] != "low" {
 			t.Errorf("OpenAI parameters were changed: %+v", fields)
 		}
-		for _, name := range []string{"response_format", "watermark", "layer_decomposition", "input_fidelity", "system", "messages", "frame_count", "frame_duration_ms"} {
+		for _, name := range []string{"response_format", "watermark", "layer_decomposition", "input_fidelity", "system", "messages", "frame_count", "frame_duration_ms", "markup_count"} {
 			if _, exists := fields[name]; exists {
 				t.Errorf("unsupported field reached OpenAI: %s", name)
 			}
@@ -80,6 +80,9 @@ func testOpenAIImages(t *testing.T, references int) {
 	turn := saved.Turns[0]
 	if turn.Status != "completed" || calls.Load() != 2 || turn.Completed != 2 || len(turn.Outputs) != 2 || len(turn.Usage) != 2 {
 		t.Fatalf("incorrect result: %+v, requests=%d", turn, calls.Load())
+	}
+	if turn.MarkupCount != input.MarkupCount {
+		t.Fatal("markup numbering was lost when saving the turn")
 	}
 	for _, output := range turn.Outputs {
 		response := localRequest(t, app, "GET", "/api/sessions/"+session.ID+"/assets/"+output.AssetID+"?download=1", nil)
@@ -168,6 +171,7 @@ func openAIInput(t *testing.T, app *App, references int, original, markup []byte
 		}
 		session.Assets = append(session.Assets, asset)
 		input.MarkupID = asset.ID
+		input.MarkupCount = 3
 	}
 	if err := app.store.saveSession(session); err != nil {
 		t.Fatal(err)

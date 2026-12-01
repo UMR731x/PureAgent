@@ -1,4 +1,4 @@
-import { $, api, toast, showError } from './api.js';
+import { $, api, assetURL, toast, showError } from './api.js';
 import { hydrateIcons } from './icons.js';
 import { renderConversation, renderAttachments, renderModels, modelConfigCard } from './views.js';
 import { createViewer, copyImage } from './viewer.js';
@@ -12,7 +12,7 @@ import { HistoryView } from './history.js';
 hydrateIcons();
 initializeControls();
 
-const state = { session: null, sessions: [], models: [], references: [], referenceTurnID: '', markupID: '', layerMode: false, busy: false };
+const state = { session: null, sessions: [], models: [], references: [], referenceTurnID: '', markupID: '', markupCount: 0, layerMode: false, busy: false };
 const drafts = new Map();
 let pollTimer;
 let navigationVersion = 0;
@@ -20,6 +20,11 @@ const historyView = new HistoryView(state, { onOpen: openSession, onDelete: dele
 
 function isOpenAI() { return state.models.find(model => model.id === $('model').value)?.provider === 'openai'; }
 function referenceLimit() { return isOpenAI() ? 16 : 10; }
+
+function setMarkup(id = '', count = 0) {
+  state.markupID = id;
+  state.markupCount = count;
+}
 
 function options() {
   return {
@@ -92,7 +97,7 @@ function updateControls() {
 function saveDraft() {
   drafts.set(state.session?.id || 'new', {
     prompt: $('prompt').value, references: [...state.references], referenceTurnID: state.referenceTurnID,
-    markupID: state.markupID, options: options(), model: $('model').value,
+    markupID: state.markupID, markupCount: state.markupCount, options: options(), model: $('model').value,
   });
 }
 
@@ -103,7 +108,8 @@ function restoreDraft(id) {
   state.referenceTurnID = draft?.referenceTurnID || '';
   if (draft?.model && state.models.some(model => model.id === draft.model)) $('model').value = draft.model;
   carryPreviousImages();
-  state.markupID = isOpenAI() ? draft?.markupID || '' : '';
+  if (isOpenAI()) setMarkup(draft?.markupID, draft?.markupCount);
+  else setMarkup();
   applyOptions(draft?.options);
   renderAttachments(state.session, state.references);
   showError('composer-error');
@@ -245,13 +251,20 @@ const viewer = createViewer({
   supportsLayers: () => !isOpenAI(),
   selectionNotice: asset => isOpenAI() && state.references.length && state.references[0] !== asset.id
     ? 'OpenAI 局部标记作用于图 1，请先将这张图片作为第一张参考图。' : '',
-  async onSelection(asset, token, selection) {
+  getMarkup: asset => isOpenAI() && state.references[0] === asset.id && state.markupID
+    ? { url: assetURL(state.session.id, state.markupID), count: state.markupCount } : null,
+  async onSelection(asset, selections) {
     if (!editImage(asset)) return false;
-    if (isOpenAI()) return addOpenAIMarkup(selection);
+    if (isOpenAI()) return addOpenAIMarkup(selections);
     const number = state.references.indexOf(asset.id) + 1;
     const input = $('prompt');
-    const position = input.selectionStart;
-    input.setRangeText(`图 ${number} ${token} `, position, input.selectionEnd, 'end');
+    const text = selections.map(selection => {
+      const token = selection.mode === 'point'
+        ? `<point>${selection.x1} ${selection.y1}</point>`
+        : `<bbox>${selection.x1} ${selection.y1} ${selection.x2} ${selection.y2}</bbox>`;
+      return `图 ${number} ${token} `;
+    }).join('\n');
+    input.setRangeText(text, input.selectionStart, input.selectionEnd, 'end');
     input.focus();
     resizePrompt();
     return true;
@@ -267,17 +280,22 @@ async function uploadAsset(file) {
   return asset;
 }
 
-async function addOpenAIMarkup(selection) {
+async function addOpenAIMarkup(selections) {
   if (state.busy) return false;
   state.busy = true;
   updateControls();
   try {
-    const file = await createEditMarkup($('viewer-image'), selection);
+    const firstNumber = state.markupCount + 1;
+    const previousURL = state.markupID ? assetURL(state.session.id, state.markupID) : '';
+    const file = await createEditMarkup($('viewer-image'), selections, previousURL, firstNumber);
     const markup = await uploadAsset(file);
-    state.markupID = markup.id;
+    setMarkup(markup.id, state.markupCount + selections.length);
     const input = $('prompt');
-    const text = selection.mode === 'point' ? '修改图 1 中红圈标记的对象：' : '修改图 1 中红框标记的区域：';
-    input.setRangeText(text, input.selectionStart, input.selectionEnd, 'end');
+    const text = selections.map((selection, index) =>
+      `修改图 1 中标记 ${firstNumber + index}（${selection.mode === 'point' ? '红圈对象' : '红框区域'}）：`,
+    ).join('\n');
+    const prefix = input.selectionStart && input.value[input.selectionStart - 1] !== '\n' ? '\n' : '';
+    input.setRangeText(`${prefix}${text}\n`, input.selectionStart, input.selectionEnd, 'end');
     resizePrompt();
     return true;
   } finally { state.busy = false; updateControls(); }
@@ -322,7 +340,7 @@ async function generate(event) {
   const input = {
     model_id: $('model').value, prompt: $('prompt').value,
     reference_ids: [...state.references], options: options(),
-    ...(isOpenAI() && state.markupID ? { markup_id: state.markupID } : {}),
+    ...(isOpenAI() && state.markupID ? { markup_id: state.markupID, markup_count: state.markupCount } : {}),
   };
   if (!input.prompt.trim() && !state.layerMode) { $('prompt').focus(); return; }
   state.busy = true;
@@ -333,7 +351,7 @@ async function generate(event) {
     state.session = await api(`/sessions/${session.id}/turns`, { method: 'POST', body: input });
     $('prompt').value = '';
     state.references = [];
-    state.markupID = '';
+    setMarkup();
     saveDraft();
     renderAttachments(state.session, state.references);
     renderConversation(state.session, true);
@@ -387,7 +405,7 @@ async function saveSettings(event) {
     renderModels(state.models, $('model').value);
     closeSettings();
     $('model-configs').replaceChildren();
-    if (!isOpenAI()) state.markupID = '';
+    if (!isOpenAI()) setMarkup();
     setLayerMode(state.layerMode);
     toast('模型配置已保存');
   } catch (error) { showError('settings-error', error.message); }
@@ -402,7 +420,8 @@ function handleImageAction(event) {
     $('prompt').value = turn.prompt;
     state.references = [...(turn.reference_ids || [])];
     if (state.models.some(model => model.id === turn.model_id)) $('model').value = turn.model_id;
-    state.markupID = isOpenAI() ? turn.markup_id || '' : '';
+    if (isOpenAI()) setMarkup(turn.markup_id, turn.markup_count);
+    else setMarkup();
     applyOptions(turn.options);
     renderAttachments(state.session, state.references);
     resizePrompt();
@@ -426,7 +445,7 @@ $('attachments').addEventListener('click', event => {
   const button = event.target.closest('[data-remove]');
   if (!button) return;
   const removedNumber = state.references.indexOf(button.dataset.remove) + 1;
-  if (removedNumber === 1) state.markupID = '';
+  if (removedNumber === 1) setMarkup();
   state.references = state.references.filter(id => id !== button.dataset.remove);
   $('prompt').value = $('prompt').value.replace(/图\s*(\d+)\s*<(point|bbox)>[^<]*<\/\2>/g, (token, number) => {
     if (Number(number) === removedNumber) return '';
@@ -452,12 +471,12 @@ $('background').onchange = () => {
 };
 $('model').onchange = () => {
   localStorage.setItem('pureagent-model', $('model').value);
-  if (!isOpenAI()) state.markupID = '';
+  if (!isOpenAI()) setMarkup();
   setLayerMode(state.layerMode);
 };
 $('image-size').onchange = updateControls;
 $('format').onchange = updateControls;
-$('remove-markup').onclick = () => { state.markupID = ''; updateControls(); };
+$('remove-markup').onclick = () => { setMarkup(); updateControls(); };
 $('stop-button').onclick = async () => {
   try {
     await api(`/sessions/${state.session.id}/cancel`, { method: 'POST' });

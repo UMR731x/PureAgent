@@ -55,6 +55,7 @@ type GenerationInput struct {
 	Prompt       string   `json:"prompt"`
 	ReferenceIDs []string `json:"reference_ids"`
 	MarkupID     string   `json:"markup_id,omitempty"`
+	MarkupCount  int      `json:"markup_count,omitempty"`
 	Options      Options  `json:"options"`
 }
 
