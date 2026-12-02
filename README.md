@@ -57,6 +57,8 @@ python3 scripts/build_android.py
 
 GitHub Actions 在发布时同时构建 Windows 和 Android，版本号统一取自 `.github/releases/` 中本次发布的文案文件名。仓库需要配置两个 Actions Secrets：`ANDROID_KEYSTORE_BASE64` 为 `release.jks` 的 Base64 内容，`ANDROID_KEYSTORE_PASSWORD` 为该签名密码。流水线使用这份固定签名生成 APK，两端构建均成功后才发布 Release。
 
+Android CI 使用 [Google 提供的 Maven Central 镜像](https://docs.cloud.google.com/docs/buildpacks/java#google_cloud_hosted_maven_central_mirror)下载 Central 依赖，避免构建机访问原站时遇到的持续限流；配置仅作用于该构建任务的 Gradle 目录。
+
 
 ### Windows 客户端更新
 

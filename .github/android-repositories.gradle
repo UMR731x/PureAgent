@@ -1,0 +1,14 @@
+import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+
+// Maven Central repeatedly rate-limited the hosted Android builds. Use Google's
+// public Central mirror for the same dependencies in this CI job.
+gradle.settingsEvaluated { settings ->
+    [settings.pluginManagement.repositories,
+     settings.dependencyResolutionManagement.repositories].each { repositories ->
+        repositories.withType(MavenArtifactRepository).configureEach { repository ->
+            if (repository.url.host == 'repo.maven.apache.org') {
+                repository.setUrl('https://maven-central.storage-download.googleapis.com/maven2/')
+            }
+        }
+    }
+}
