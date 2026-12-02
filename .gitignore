@@ -1,5 +1,7 @@
 /data/
 /bin/
 /dist/
+/.mygo/
+/.android-signing
 *.exe
 .DS_Store

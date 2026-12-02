@@ -1,0 +1,14 @@
+{
+  "name": "PureAgent",
+  "slug": "pureagent",
+  "identifier": "io.github.umr731x.pureagent",
+  "version": "0.8.0",
+  "icon": "assets/pureagent.png",
+  "android": {
+    "minSdk": 26,
+    "keystore": ".android-signing/release.jks",
+    "keyAlias": "pureagent",
+    "permissions": ["REQUEST_INSTALL_PACKAGES"],
+    "splash": "#f8f9f5"
+  }
+}

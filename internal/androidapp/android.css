@@ -1,0 +1,8 @@
+@media (max-width: 700px) {
+  .composer-footnote > span:last-child { display: none; }
+  .viewer-toolbar { flex-wrap: wrap; }
+  .viewer-toolbar > div { flex-wrap: wrap; }
+  .viewer-toolbar .subtle-button, .viewer-toolbar .primary-button { padding: 10px; }
+  .selection-toolbar { gap: 6px; }
+  .selection-toolbar button { min-height: 40px; }
+}

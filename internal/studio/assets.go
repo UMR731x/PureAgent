@@ -110,23 +110,31 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 	writeResponse(w, http.StatusCreated, asset)
 }
 
-func (a *App) serveAsset(w http.ResponseWriter, r *http.Request) {
+// AssetFile resolves a saved original for the web view or a native file picker.
+func (a *App) AssetFile(sessionID, assetID string) (Asset, string, error) {
 	a.store.mu.Lock()
-	session, err := a.store.session(r.PathValue("session"))
+	session, err := a.store.session(sessionID)
 	a.store.mu.Unlock()
+	if err != nil {
+		return Asset{}, "", err
+	}
+	asset, found := assetByID(session, assetID)
+	if !found {
+		return Asset{}, "", fmt.Errorf("图片不存在")
+	}
+	directory, _ := a.store.sessionPath(session.ID)
+	return asset, filepath.Join(directory, filepath.FromSlash(asset.Path)), nil
+}
+
+func (a *App) serveAsset(w http.ResponseWriter, r *http.Request) {
+	asset, path, err := a.AssetFile(r.PathValue("session"), r.PathValue("asset"))
 	if err != nil {
 		writeError(w, http.StatusNotFound, err)
 		return
 	}
-	asset, found := assetByID(session, r.PathValue("asset"))
-	if !found {
-		writeError(w, http.StatusNotFound, fmt.Errorf("图片不存在"))
-		return
-	}
-	directory, _ := a.store.sessionPath(session.ID)
 	w.Header().Set("Content-Type", asset.MIME)
 	if r.URL.Query().Get("download") == "1" {
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": asset.Name}))
 	}
-	http.ServeFile(w, r, filepath.Join(directory, filepath.FromSlash(asset.Path)))
+	http.ServeFile(w, r, path)
 }

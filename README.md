@@ -1,7 +1,7 @@
 # PureAgent
 
-Windows 本地图像创作工作台。Go 后端与 [MyGo](https://mygo.run/) 桌面窗口，使用系统 WebView2 显示内嵌界面，保留原有布局、配色和交互。
-界面和 Go 后端通过 MyGo 进程内资源通道通信，不启动 HTTP 服务器、不监听本地端口。模型调用、额度查询和 GitHub 更新仍使用相应服务的在线 API。
+Windows / Android 本地图像创作工作台。Go 后端与 [MyGo](https://mygo.run/) 本地窗口，Windows 使用系统 WebView2、Android 使用系统 WebView 显示内嵌界面，保留原有布局、配色和交互。
+界面和 Go 后端通过 MyGo 进程内资源通道通信，不启动 HTTP 服务器、不监听本地端口。Android 的 Go 后端也直接运行在应用内，不需要电脑或远程部署。模型调用、额度查询和 GitHub 更新仍使用相应服务的在线 API。
 支持 Seedream 5.5 / AgentPlan 与 OpenAI Images（GPT Image 2.6）。可保存多个模型配置，分别选择接口类型、模型名称、API Key 和 URL。
 
 ## 启动
@@ -35,8 +35,30 @@ go build -buildvcs=false -ldflags "-H=windowsgui" -o bin/PureAgent.exe .
 
 旧启动参数 `-port` 仅保留升级兼容，用于识别旧界面偏好的存储位置，不再打开端口。
 
+### Android
 
-### 客户端更新
+安装 `PureAgent-android.apk`。支持 Android 8.0（API 26）及以上，安装包同时包含 ARM64、ARM32 和 x86_64。首次安装时按系统提示允许当前来源安装应用。
+
+手机端沿用原有配色、模型设置、历史记录、连续编辑、局部多选和 GIF 功能。附件通过系统文件选择器上传；“下载原图”打开系统保存位置选择器，保留原始文件字节；图片复制使用 Android 剪贴板。系统返回键先关闭图片查看器、设置或历史侧栏。
+
+配置和会话保存在应用私有目录中的 `data/`，不与 Windows 自动同步。使用相同签名覆盖安装会保留数据；卸载应用或清除应用数据会删除本地记录。Android 可能在后台回收应用进程，长时间生成时请保持应用在前台；被中断的任务会在下次启动显示中断状态。
+
+Android 的“检查并更新”读取 Release 中的 `PureAgent-android.apk`，下载完成并等待当前任务结束后打开系统安装器，由用户确认覆盖安装。系统负责替换旧版本，保留应用数据。
+
+已在 Android 16 模拟器验证安装与启动、中文文件名和多图上传、触屏多区域编辑、原图保存、图片复制、系统返回键、外观切换及覆盖安装后的数据保留。生图链路使用模拟 API；尚未进行真机测试。
+
+从源码构建需要 Go、JDK 17、Android SDK（platform 36、build-tools 35.0.0）和 NDK，并设置 `JAVA_HOME`、`ANDROID_HOME`、`ANDROID_NDK_HOME`。使用项目原有的 `.android-signing/release.jks`，通过 `MYGO_ANDROID_KEYSTORE_PASSWORD` 或 `.android-signing/password` 提供密码，然后执行：
+
+```sh
+python3 scripts/build_android.py
+```
+
+输出为 `dist/PureAgent-android.apk`，包名为 `io.github.umr731x.pureagent`。构建使用锁定的 MyGo v0.10.0；本地构建版本在 `mygo.json` 中维护。签名目录已忽略，请单独备份，后续版本必须使用同一签名才能保留数据覆盖升级。自行发行的分支应使用自己的包名和签名。
+
+GitHub Actions 在发布时同时构建 Windows 和 Android，版本号统一取自 `.github/releases/` 中本次发布的文案文件名。仓库需要配置两个 Actions Secrets：`ANDROID_KEYSTORE_BASE64` 为 `release.jks` 的 Base64 内容，`ANDROID_KEYSTORE_PASSWORD` 为该签名密码。流水线使用这份固定签名生成 APK，两端构建均成功后才发布 Release。
+
+
+### Windows 客户端更新
 
 左下角“检查并更新”会读取本仓库最新正式 Release，下载匹配当前系统的客户端并校验下载完整性。已有生成任务会先完成，随后自动替换客户端、重启并恢复页面；新版本正常启动后删除旧客户端和临时更新文件，启动失败则恢复原版本并显示错误。
 
@@ -48,7 +70,7 @@ go build -buildvcs=false -ldflags "-H=windowsgui" -o bin/PureAgent.exe .
 
 ## 使用
 
-右上角的外观按钮提供“日间模式”“夜间模式”和“跟随系统”。首次使用保持日间配色，选择保存在桌面窗口的 WebView2 用户配置中；“跟随系统”会实时响应系统明暗变化。
+右上角的外观按钮提供“日间模式”“夜间模式”和“跟随系统”。首次使用保持日间配色，选择保存在当前客户端的 WebView 本地存储中；“跟随系统”会实时响应系统明暗变化。
 
 1. 右上角“模型设置”中选择接口类型并保存配置。旧配置仍按 Seedream 处理。同一接口类型的已有密钥留空时保持原值；切换接口类型需填写对应密钥，界面不会回传已保存的密钥。
 2. 输入描述，选择模型与生成参数。点击“生成”，或按 `Ctrl/⌘ + Enter`。
