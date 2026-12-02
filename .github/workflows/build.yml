@@ -99,7 +99,7 @@ jobs:
           java-version: '17'
 
       - name: Install Android build tools
-        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;30.0.16248370'
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0" "ndk;30.0.16248370"'
 
       - name: Restore signing key and set release version
         env:
